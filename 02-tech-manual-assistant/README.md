@@ -21,11 +21,21 @@ TELEGRAM Schedule (10 s) → getUpdates with stored offset (long polling, workfl
 ### Telegram interface for technicians in the field
 n8n runs self-hosted without a public HTTPS address, so Telegram cannot push webhooks to it. Instead the workflow
 **long-polls** `getUpdates` every 10 seconds and keeps the last `update_id` in workflow static data, so each message
-is answered exactly once. Every technician gets separate conversation memory (keyed by Telegram `chat_id`).
+is answered exactly once. Every technician gets separate conversation memory (keyed by Telegram `chat_id`). The technician bot is a dedicated bot
+(separate from the job-alert bot in Project 01), and its token lives in one node only: replies reuse the same URL with `sendMessage`.
 
 **Debugging note:** the first Telegram version lived in a separate workflow and always answered "not found".
 Cause: in this n8n version the in-memory vector store is scoped per workflow, so that workflow searched an empty store.
 Fix: ingestion, web chat and Telegram now live in one workflow and share the same store.
+
+### Grounding: quote + section on every answer
+Each answer ends with the manual name, the **section number** and a **word-for-word quote** from the retrieved text, so the technician can verify it:
+
+```
+1. Move the red lead to the V / Ohm / Hz terminal.
+Source: VoltPro DM-300 User Manual, section 5
+Quote: If the display shows 'LEAd', a lead is in a current terminal while a voltage function is selected.
+```
 
 ## Why this is more than "upload a PDF to a chatbot"
 
@@ -64,4 +74,4 @@ The first evaluation run hit `429 Too Many Requests` on the Gemini free tier for
 2. Create a **Google Gemini (PaLM) API** credential and select it on the three Gemini nodes.
 3. Publish, open `/form/tech-manual-upload` and upload a PDF.
 4. Chat at `/webhook/tech-manual-chat/chat`.
-5. Telegram: put your bot token in the `Telegram getUpdates` URL (replace `YOUR_BOT_TOKEN`), select your Telegram credential on `Reply on Telegram`, publish, and message the bot.
+5. Telegram: create a bot with BotFather, put its token in the `Telegram getUpdates` URL (replace `YOUR_BOT_TOKEN`), publish, and message the bot.

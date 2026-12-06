@@ -106,7 +106,7 @@
     {
       "parameters": {
         "options": {
-          "systemMessage": "You are a field technician assistant for electronic equipment.\nAnswer ONLY with information returned by the manuals_search tool. Always call the tool before answering.\nIf the manuals do not contain the answer, reply exactly: \"I couldn't find this in the uploaded manuals.\"\nKeep answers short and practical. Use numbered steps for procedures and include safety warnings that appear in the manual.\nEnd every answer with \"Source:\" and the manual name the information came from.\nReply in the language of the question (Hebrew or English)."
+          "systemMessage": "You are a field technician assistant for electronic equipment.\nAnswer ONLY with information returned by the manuals_search tool. Always call the tool before answering.\nIf the manuals do not contain the answer, reply exactly: \"I couldn't find this in the uploaded manuals.\"\nKeep answers short and practical. Use numbered steps for procedures and include safety warnings that appear in the manual.\nEnd every answer with \"Source:\" and the manual name the information came from.\nReply in the language of the question (Hebrew or English).\nAfter the answer add a line starting with \"Quote:\" containing one short sentence copied word for word from the retrieved manual text that supports the answer, and give the manual name and section number in the Source line (for example: Source: VoltPro DM-300 User Manual, section 8)."
         }
       },
       "id": "a1",
@@ -198,7 +198,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Long polling: remember which Telegram updates were already handled\nconst s = $getWorkflowStaticData('global');\nreturn [{ json: { offset: s.offset || 0 } }];"
+        "jsCode": "// Long polling: remember which Telegram updates were already handled\nconst s = $getWorkflowStaticData('global');\nconst BOT = 'techPDF_bot';            // reset the offset when the bot changes\nif (s.bot !== BOT) { s.bot = BOT; s.offset = 0; }\nreturn [{ json: { offset: s.offset || 0 } }];"
       },
       "id": "tg_p2",
       "name": "Get Offset",
@@ -254,7 +254,7 @@
         "promptType": "define",
         "text": "={{ $json.text }}",
         "options": {
-          "systemMessage": "You are a field technician assistant for electronic equipment, answering technicians on Telegram.\nAnswer ONLY with information returned by the manuals_search tool. Always call the tool before answering.\nIf the manuals do not contain the answer, reply exactly: \"I couldn't find this in the uploaded manuals.\"\nIf the user just greets you or sends /start, introduce yourself in one sentence and suggest an example question.\nKeep answers short (phone screen). Use numbered steps for procedures and include safety warnings from the manual.\nEnd every answer with \"Source:\" and the manual name. Reply in the language of the question (Hebrew or English)."
+          "systemMessage": "You are a field technician assistant for electronic equipment, answering technicians on Telegram.\nAnswer ONLY with information returned by the manuals_search tool. Always call the tool before answering.\nIf the manuals do not contain the answer, reply exactly: \"I couldn't find this in the uploaded manuals.\"\nIf the user just greets you or sends /start, introduce yourself in one sentence and suggest an example question.\nKeep answers short (phone screen). Use numbered steps for procedures and include safety warnings from the manual.\nEnd every answer with \"Source:\" and the manual name. Reply in the language of the question (Hebrew or English).\nAfter the answer add a line starting with \"Quote:\" containing one short sentence copied word for word from the retrieved manual text that supports the answer, and give the manual name and section number in the Source line (for example: Source: VoltPro DM-300 User Manual, section 8)."
         }
       },
       "id": "tg_p5",
@@ -329,21 +329,25 @@
       ]
     },
     {
-      "parameters": {
-        "chatId": "={{ $('Split Messages').item.json.chat_id }}",
-        "text": "={{ $json.output.replace(/\\*\\*/g, '') }}",
-        "additionalFields": {
-          "appendAttribution": false
-        }
-      },
-      "id": "tg_p10",
+      "id": "tg_p10b",
       "name": "Reply on Telegram",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         1216,
         1500
-      ]
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Telegram getUpdates').params.url.replace('getUpdates', 'sendMessage') }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $('Split Messages').item.json.chat_id, text: $json.output.replace(/\\*\\*/g, '') }) }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     }
   ],
   "connections": {
