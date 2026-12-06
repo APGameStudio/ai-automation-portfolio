@@ -6,7 +6,7 @@ Background: lead UE5 developer on a multiplayer military training simulator (vis
 | # | Project | What it shows |
 |---|---------|---------------|
 | 01 | [Job Match Agent](01-job-match-agent/) | Scheduled + email-triggered pipelines, LLM scoring with structured JSON output, dedup across runs, retry and rate limiting, Telegram alerts |
-| 02 | RAG chatbot — *in progress* | Answers questions from documents with sources |
+| 02 | [Tech Manual Assistant](02-tech-manual-assistant/) | RAG over PDF manuals: chunking, embeddings, vector search, AI agent with a grounded system prompt, evaluation set (5/5) |
 | 03 | Business automation — *planned* | Lead intake → LLM classification → CRM → auto-reply |
 
 Every folder contains the importable n8n workflow files and a README.
