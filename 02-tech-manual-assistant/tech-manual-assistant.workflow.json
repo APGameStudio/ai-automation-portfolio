@@ -31,11 +31,16 @@
     {
       "parameters": {
         "mode": "insert",
-        "memoryKey": "manuals"
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "manuals",
+          "mode": "id"
+        },
+        "options": {}
       },
       "id": "v1",
-      "name": "Store Manual (vector store)",
-      "type": "@n8n/n8n-nodes-langchain.vectorStoreInMemory",
+      "name": "Store Manual (Qdrant)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
       "typeVersion": 1.1,
       "position": [
         256,
@@ -153,12 +158,17 @@
         "mode": "retrieve-as-tool",
         "toolName": "manuals_search",
         "toolDescription": "Searches the uploaded technical manuals and returns the most relevant passages.",
-        "memoryKey": "manuals",
-        "topK": 5
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "manuals",
+          "mode": "id"
+        },
+        "topK": 5,
+        "options": {}
       },
       "id": "t1",
       "name": "manuals_search",
-      "type": "@n8n/n8n-nodes-langchain.vectorStoreInMemory",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
       "typeVersion": 1.1,
       "position": [
         528,
@@ -305,12 +315,17 @@
         "mode": "retrieve-as-tool",
         "toolName": "manuals_search",
         "toolDescription": "Searches the uploaded technical manuals and returns the most relevant passages.",
-        "memoryKey": "manuals",
-        "topK": 5
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "manuals",
+          "mode": "id"
+        },
+        "topK": 5,
+        "options": {}
       },
       "id": "tg_p8",
       "name": "manuals_search (Telegram)",
-      "type": "@n8n/n8n-nodes-langchain.vectorStoreInMemory",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
       "typeVersion": 1.1,
       "position": [
         1104,
@@ -355,7 +370,7 @@
       "main": [
         [
           {
-            "node": "Store Manual (vector store)",
+            "node": "Store Manual (Qdrant)",
             "type": "main",
             "index": 0
           }
@@ -366,7 +381,7 @@
       "ai_document": [
         [
           {
-            "node": "Store Manual (vector store)",
+            "node": "Store Manual (Qdrant)",
             "type": "ai_document",
             "index": 0
           }
@@ -388,7 +403,7 @@
       "ai_embedding": [
         [
           {
-            "node": "Store Manual (vector store)",
+            "node": "Store Manual (Qdrant)",
             "type": "ai_embedding",
             "index": 0
           }

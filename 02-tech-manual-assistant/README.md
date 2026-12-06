@@ -6,12 +6,12 @@ Upload equipment manuals (PDF) through a form; technicians then ask questions in
 
 ```
 INGEST   Form (PDF upload) → Default Data Loader (PDF) → Recursive text splitter (1000 / 150 overlap)
-                           → Gemini embeddings → Vector store (key: "manuals")
+                           → Gemini embeddings (3072-dim) → Qdrant collection "manuals"
 
 CHAT     Hosted web chat → AI Agent (system prompt: answer only from tool, cite source, refuse if missing)
                          ├─ Gemini chat model (temperature 0.2, retry on fail)
                          ├─ Conversation memory (window)
-                         └─ Tool: manuals_search → same vector store, top 5 chunks, Gemini embeddings
+                         └─ Tool: manuals_search → Qdrant, top 5 chunks (cosine), Gemini embeddings
 
 TELEGRAM Schedule (10 s) → getUpdates with stored offset (long polling, workflow static data)
          → one item per private text message → AI Agent (same tool + store, memory per technician chat_id)
@@ -59,18 +59,25 @@ Test document: [`sample-docs/VoltPro-DM300-Multimeter-Manual.pdf`](sample-docs/)
 
 **Score: 6 / 6.**
 
+### Re-run after moving to Qdrant
+
+Same questions plus "How long does the battery last?" (expected: about 300 hours) → **6 / 6 correct**, each with section number and quote.
+Honest notes from reviewing the answers: for E02 the agent added one step from the battery procedure (opening the battery door) to the fuse procedure, and for the mA fuse it gave the rating but omitted the size (6.3 x 32 mm). Both are retrieval/merging issues that the evaluation set should catch → next step: grow the set and score it automatically.
+
 ### Issue found and fixed
 The first evaluation run hit `429 Too Many Requests` on the Gemini free tier for two questions. Fix: switched the chat model to `gemini-flash-lite-latest` (higher free quota) and kept retry-on-fail (3 tries, 5 s apart). Re-run: 5 / 5.
 
 ## Limitations and next steps
 
-- The in-memory vector store is cleared when n8n restarts → next: Qdrant in Docker for persistence.
+- ~~In-memory vector store is cleared when n8n restarts~~ → **done:** moved to Qdrant (Docker, persistent volume). Ingesting the 4-page manual created 10 chunks.
 - Auto-ingest: new PDFs dropped into a Google Drive folder are indexed automatically.
 - Grow the evaluation set to 10+ questions and run it after every change.
 
 ## Run it yourself
 
-1. Self-host n8n (Docker) and import `tech-manual-assistant.workflow.json`.
+1. Self-host n8n (Docker) and run Qdrant:
+   `docker run -d --name qdrant -p 6333:6333 -v qdrant_data:/qdrant/storage qdrant/qdrant`
+   then import `tech-manual-assistant.workflow.json` and create a Qdrant credential (`http://host.docker.internal:6333`).
 2. Create a **Google Gemini (PaLM) API** credential and select it on the three Gemini nodes.
 3. Publish, open `/form/tech-manual-upload` and upload a PDF.
 4. Chat at `/webhook/tech-manual-chat/chat`.
