@@ -175,6 +175,175 @@
         528,
         1120
       ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 10
+            }
+          ]
+        }
+      },
+      "id": "tg_p1",
+      "name": "Every 10 Seconds",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        1500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Long polling: remember which Telegram updates were already handled\nconst s = $getWorkflowStaticData('global');\nreturn [{ json: { offset: s.offset || 0 } }];"
+      },
+      "id": "tg_p2",
+      "name": "Get Offset",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        1500
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/getUpdates",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "offset",
+              "value": "={{ $json.offset }}"
+            },
+            {
+              "name": "timeout",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "tg_p3",
+      "name": "Telegram getUpdates",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        1500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per new text message; advance the offset so nothing is answered twice\nconst s = $getWorkflowStaticData('global');\nconst updates = $input.first().json.result || [];\nconst out = [];\nfor (const u of updates) {\n  s.offset = u.update_id + 1;\n  const m = u.message;\n  if (!m || !m.text || m.chat.type !== 'private') continue;\n  out.push({ json: { chat_id: String(m.chat.id), text: m.text, from: m.from.first_name || '' } });\n}\nreturn out;"
+      },
+      "id": "tg_p4",
+      "name": "Split Messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        1500
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.text }}",
+        "options": {
+          "systemMessage": "You are a field technician assistant for electronic equipment, answering technicians on Telegram.\nAnswer ONLY with information returned by the manuals_search tool. Always call the tool before answering.\nIf the manuals do not contain the answer, reply exactly: \"I couldn't find this in the uploaded manuals.\"\nIf the user just greets you or sends /start, introduce yourself in one sentence and suggest an example question.\nKeep answers short (phone screen). Use numbered steps for procedures and include safety warnings from the manual.\nEnd every answer with \"Source:\" and the manual name. Reply in the language of the question (Hebrew or English)."
+        }
+      },
+      "id": "tg_p5",
+      "name": "Telegram Assistant",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        896,
+        1500
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-flash-lite-latest",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "tg_p6",
+      "name": "Gemini Chat Model (Telegram)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        800,
+        1724
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.chat_id }}",
+        "contextWindowLength": 6
+      },
+      "id": "tg_p7",
+      "name": "Memory per Technician",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        944,
+        1724
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolName": "manuals_search",
+        "toolDescription": "Searches the uploaded technical manuals and returns the most relevant passages.",
+        "memoryKey": "manuals",
+        "topK": 5
+      },
+      "id": "tg_p8",
+      "name": "manuals_search (Telegram)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreInMemory",
+      "typeVersion": 1.1,
+      "position": [
+        1104,
+        1724
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "tg_p9",
+      "name": "Embeddings Gemini (Telegram)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1104,
+        1916
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Split Messages').item.json.chat_id }}",
+        "text": "={{ $json.output.replace(/\\*\\*/g, '') }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "tg_p10",
+      "name": "Reply on Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1216,
+        1500
+      ]
     }
   ],
   "connections": {
@@ -271,6 +440,105 @@
         [
           {
             "node": "manuals_search",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 10 Seconds": {
+      "main": [
+        [
+          {
+            "node": "Get Offset",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Offset": {
+      "main": [
+        [
+          {
+            "node": "Telegram getUpdates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram getUpdates": {
+      "main": [
+        [
+          {
+            "node": "Split Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Messages": {
+      "main": [
+        [
+          {
+            "node": "Telegram Assistant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Assistant": {
+      "main": [
+        [
+          {
+            "node": "Reply on Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model (Telegram)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Telegram Assistant",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Memory per Technician": {
+      "ai_memory": [
+        [
+          {
+            "node": "Telegram Assistant",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "manuals_search (Telegram)": {
+      "ai_tool": [
+        [
+          {
+            "node": "Telegram Assistant",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Gemini (Telegram)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "manuals_search (Telegram)",
             "type": "ai_embedding",
             "index": 0
           }
