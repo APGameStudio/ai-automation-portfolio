@@ -1,0 +1,145 @@
+{
+  "name": "LinkedIn Alerts Scout (Project 1 v3)",
+  "nodes": [
+    {
+      "parameters": {
+        "postProcessAction": "nothing",
+        "format": "simple",
+        "options": {
+          "customEmailConfig": "[\"UNSEEN\", [\"FROM\", \"linkedin.com\"]]"
+        }
+      },
+      "id": "c1",
+      "name": "New LinkedIn Alert Email",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// One LinkedIn job-alert email -> one Gemini call that extracts AND scores every job in it\nconst strip = (h) => (h || '').replace(/<style[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\\s+/g, ' ').trim();\nconst mail = $json;\nconst text = (mail.textPlain || strip(mail.textHtml) || '').slice(0, 12000);\n\nconst cv = `Alon Pozailov - Tel Aviv, Israel. Security clearance. Very good English, native Hebrew.\n- ~2 years lead UE5 developer on RealField, a multiplayer military training simulator (20-30 concurrent players, dedicated server). Visual node-based logic (Blueprints) plus some C++. Systems design, networking, debugging.\n- 3 years IDF Iron Dome; last year commander of a command-and-control and launch array.\n- Practical electronics engineer (ORT Sigalovsky, 2021).\n- Builds n8n automations with LLM APIs (Gemini), webhooks, JSON and JavaScript code nodes; heavy daily use of AI tools.\n- Looking for: AI automation / integration / AI operations roles, junior to mid level, Tel Aviv area or remote.`;\n\nconst prompt = `Below is a LinkedIn job-alert email. Extract EVERY job listed in it and score how well each fits the candidate.\nOnly the title, company and location are usually available, so judge mainly by title and seniority. Be strict: senior/lead roles requiring many years in the field score low.\nAnswer ONLY with JSON: {\"jobs\": [{\"title\": string, \"company\": string, \"location\": string, \"url\": string, \"score\": number 0-100, \"reason\": string}]}\nFor url use the job link from the email if present, otherwise \"\".\n\nCANDIDATE:\n${cv}\n\nEMAIL SUBJECT: ${mail.subject || ''}\nEMAIL TEXT:\n${text}`;\n\nreturn { json: { body: {\n  contents: [{ parts: [{ text: prompt }] }],\n  generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }\n} } };"
+      },
+      "id": "c2",
+      "name": "Build Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 4000
+            }
+          }
+        }
+      },
+      "id": "c3",
+      "name": "Gemini Extract & Score",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn Gemini's list into one Telegram message per good job\nconst MIN_SCORE = 60;\nconst out = [];\nfor (const item of $input.all()) {\n  let r;\n  try { r = JSON.parse(item.json.candidates[0].content.parts[0].text); } catch (e) { continue; }\n  for (const j of (r.jobs || [])) {\n    if ((j.score || 0) < MIN_SCORE) continue;\n    const icon = j.score >= 75 ? '🟢' : '🟡';\n    const url = (j.url || '').split('?')[0];\n    out.push({ json: { ...j, message: [\n      `${icon} ${j.score}/100 - ${j.title} @ ${j.company}`,\n      `📍 ${j.location || ''}`,\n      url,\n      '',\n      '💬 ' + (j.reason || ''),\n      '(LinkedIn alert)'\n    ].join('\\n') } });\n  }\n}\nreturn out;"
+      },
+      "id": "c4",
+      "name": "Parse & Filter (60+)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "PUT_YOUR_CHAT_ID_HERE",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "c5",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "New LinkedIn Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Build Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini Extract & Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Extract & Score": {
+      "main": [
+        [
+          {
+            "node": "Parse & Filter (60+)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Filter (60+)": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

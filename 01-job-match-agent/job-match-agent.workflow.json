@@ -1,0 +1,82 @@
+{
+  "name": "Job Match Agent (Project 1)",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Job Match Agent",
+        "formDescription": "Paste a job listing. The agent scores it against my CV and sends the result to Telegram.",
+        "formFields": {
+          "values": [
+            { "fieldLabel": "Job title", "requiredField": true },
+            { "fieldLabel": "Company" },
+            { "fieldLabel": "Job URL" },
+            { "fieldLabel": "Job description", "fieldType": "textarea", "requiredField": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1",
+      "name": "Job Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [0, 0],
+      "webhookId": "job-match-agent-form"
+    },
+    {
+      "parameters": {
+        "jsCode": "const job = $input.first().json;\n\nconst cv = `Alon Pozailov - Tel Aviv, Israel. Security clearance. Very good English, native Hebrew.\n- ~2 years lead UE5 developer on RealField, a multiplayer military training simulator (20-30 concurrent players, dedicated server). Visual node-based logic (Blueprints) plus some C++. Systems design, networking, debugging.\n- 3 years IDF Iron Dome; last year commander of a command-and-control and launch array. Operating, troubleshooting and maintaining complex systems.\n- Practical electronics engineer (ORT Sigalovsky, 2021).\n- Heavy daily use of AI tools (Claude, LLM APIs) to build content and automation pipelines; building n8n automations with LLM APIs, webhooks and JSON.\n- Indie games: ETERNAL DUST (1st place game jam). Registered self-employed (osek).`;\n\nconst prompt = `You are a strict technical recruiter. Compare this candidate CV with the job listing and answer ONLY with JSON in this exact shape:\n{\"score\": number 0-100, \"verdict\": \"apply\" | \"maybe\" | \"skip\", \"matching_skills\": [string], \"gaps\": [string], \"cv_tip\": string}\nBe honest: do not inflate the score.\n\nCANDIDATE CV:\n${cv}\n\nJOB TITLE: ${job['Job title']}\nCOMPANY: ${job['Company'] || 'unknown'}\nJOB DESCRIPTION:\n${job['Job description']}`;\n\nreturn [{ json: { body: {\n  contents: [{ parts: [{ text: prompt }] }],\n  generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }\n} } }];"
+      },
+      "id": "a2",
+      "name": "Build Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      },
+      "id": "a3",
+      "name": "Gemini Score",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.candidates[0].content.parts[0].text;\nconst r = JSON.parse(raw);\nconst job = $('Job Form').first().json;\nconst icon = r.verdict === 'apply' ? '🟢' : r.verdict === 'maybe' ? '🟡' : '🔴';\nconst message = [\n  `${icon} ${r.score}/100 - ${job['Job title']} @ ${job['Company'] || '?'}`,\n  job['Job URL'] ? job['Job URL'] : '',\n  '',\n  '✅ Match: ' + (r.matching_skills || []).join(', '),\n  '⚠️ Gaps: ' + (r.gaps || []).join(', '),\n  '💡 CV tip: ' + r.cv_tip\n].join('\\n');\nreturn [{ json: { ...r, title: job['Job title'], company: job['Company'], url: job['Job URL'], message } }];"
+      },
+      "id": "a4",
+      "name": "Parse Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 0]
+    },
+    {
+      "parameters": {
+        "chatId": "PUT_YOUR_CHAT_ID_HERE",
+        "text": "={{ $json.message }}",
+        "additionalFields": {}
+      },
+      "id": "a5",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [960, 0]
+    }
+  ],
+  "connections": {
+    "Job Form": { "main": [[{ "node": "Build Prompt", "type": "main", "index": 0 }]] },
+    "Build Prompt": { "main": [[{ "node": "Gemini Score", "type": "main", "index": 0 }]] },
+    "Gemini Score": { "main": [[{ "node": "Parse Result", "type": "main", "index": 0 }]] },
+    "Parse Result": { "main": [[{ "node": "Send to Telegram", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

@@ -1,0 +1,250 @@
+{
+  "name": "Job Scout Auto (Project 1 v2)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "b1",
+      "name": "Every 6 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://remotive.com/api/remote-jobs?category=software-dev&search=automation&limit=30",
+        "options": {}
+      },
+      "id": "b2",
+      "name": "Fetch Remotive Jobs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn the Remotive API response into one item per job\nconst strip = (html) => (html || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\\s+/g, ' ').trim();\nconst jobs = $input.first().json.jobs || [];\nreturn jobs.map(j => ({ json: {\n  id: String(j.id),\n  title: j.title,\n  company: j.company_name,\n  url: j.url,\n  location: j.candidate_required_location,\n  salary: j.salary || '',\n  description: strip(j.description).slice(0, 4000)\n}}));"
+      },
+      "id": "b3",
+      "name": "Split Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsRepeatedInPreviousExecutions",
+        "dedupeValue": "={{ $json.id }}",
+        "options": {}
+      },
+      "id": "b4",
+      "name": "Skip Seen Jobs",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "maxItems": 10
+      },
+      "id": "b5",
+      "name": "Limit",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const job = $json;\nconst cv = `Alon Pozailov - Tel Aviv, Israel. Security clearance. Very good English, native Hebrew.\n- ~2 years lead UE5 developer on RealField, a multiplayer military training simulator (20-30 concurrent players, dedicated server). Visual node-based logic (Blueprints) plus some C++. Systems design, networking, debugging.\n- 3 years IDF Iron Dome; last year commander of a command-and-control and launch array. Operating, troubleshooting and maintaining complex systems.\n- Practical electronics engineer (ORT Sigalovsky, 2021).\n- Heavy daily use of AI tools (Claude, LLM APIs) to build content and automation pipelines; building n8n automations with LLM APIs, webhooks, JSON and JavaScript code nodes.\n- Indie games: ETERNAL DUST (1st place game jam). Registered self-employed (osek).`;\n\nconst prompt = `You are a strict technical recruiter. Compare this candidate CV with the job listing and answer ONLY with JSON in this exact shape:\n{\"score\": number 0-100, \"verdict\": \"apply\" | \"maybe\" | \"skip\", \"matching_skills\": [string], \"gaps\": [string], \"cv_tip\": string}\nRules: be honest, do not inflate. The candidate lives in Israel: if the allowed candidate location clearly excludes Israel, score must be 0 and verdict \"skip\".\n\nCANDIDATE CV:\n${cv}\n\nJOB TITLE: ${job.title}\nCOMPANY: ${job.company}\nALLOWED CANDIDATE LOCATION: ${job.location}\nJOB DESCRIPTION:\n${job.description}`;\n\nreturn { json: { body: {\n  contents: [{ parts: [{ text: prompt }] }],\n  generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }\n} } };"
+      },
+      "id": "b6",
+      "name": "Build Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 4000
+            }
+          }
+        }
+      },
+      "id": "b7",
+      "name": "Gemini Score",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pair each Gemini answer with its job, keep only good matches\nconst MIN_SCORE = 60;\nconst jobs = $('Limit').all();\nconst out = [];\n$input.all().forEach((item, i) => {\n  let r;\n  try { r = JSON.parse(item.json.candidates[0].content.parts[0].text); } catch (e) { return; }\n  const job = jobs[i].json;\n  if ((r.score || 0) < MIN_SCORE) return;\n  const icon = r.verdict === 'apply' ? '🟢' : '🟡';\n  const message = [\n    `${icon} ${r.score}/100 - ${job.title} @ ${job.company}`,\n    `🌍 ${job.location}${job.salary ? ' | 💰 ' + job.salary : ''}`,\n    job.url,\n    '',\n    '✅ Match: ' + (r.matching_skills || []).join(', '),\n    '⚠️ Gaps: ' + (r.gaps || []).join(', '),\n    '💡 CV tip: ' + r.cv_tip\n  ].join('\\n');\n  out.push({ json: { ...job, ...r, message } });\n});\nreturn out;"
+      },
+      "id": "b8",
+      "name": "Parse & Filter (60+)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "PUT_YOUR_CHAT_ID_HERE",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "b9",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1760,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Every 6 Hours": {
+      "main": [
+        [
+          {
+            "node": "Fetch Remotive Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Remotive Jobs": {
+      "main": [
+        [
+          {
+            "node": "Split Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Jobs": {
+      "main": [
+        [
+          {
+            "node": "Skip Seen Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip Seen Jobs": {
+      "main": [
+        [
+          {
+            "node": "Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit": {
+      "main": [
+        [
+          {
+            "node": "Build Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Score": {
+      "main": [
+        [
+          {
+            "node": "Parse & Filter (60+)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Filter (60+)": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
