@@ -44,34 +44,36 @@ Quote: If the display shows 'LEAd', a lead is in a current terminal while a volt
 - **Scales past one document:** retrieval sends only the 5 most relevant chunks to the model, so the library can grow far beyond a chat window.
 - **Private:** n8n is self-hosted; documents stay on the machine.
 
-## Evaluation (first run)
+## Evaluation — automated, 26 questions
+
+`evaluation.workflow.json` is a separate n8n workflow: one HTTP call (`/webhook/run-eval`) sends 26 questions to the assistant,
+scores every answer in code and returns a report. It runs after every change.
+
+- **22 answer questions** — every expected fact must appear (e.g. `F2` + `11 A` for error E02, `6.3` + `32` for the mA fuse size), including a Hebrew question and a trick question (1500 V DC → must state the 1000 V limit).
+- **4 refusal questions** — WiFi, a Bluetooth app, a non-existent error code (E07), the price → must answer "couldn't find".
+- **Citation check** — answers must include source, section and a quote.
+- **API errors are counted separately** from wrong answers.
 
 Test document: [`sample-docs/VoltPro-DM300-Multimeter-Manual.pdf`](sample-docs/) — a 4-page manual written for this demo (fictional device).
 
-| # | Question | Expected | Result |
-|---|----------|----------|--------|
-| 1 | How do I measure DC voltage? | 5 steps from section 3 | ✅ correct steps + safety notes + source |
-| 2 | The display shows E02. What does it mean and how do I fix it? | F2 (10 A) fuse open, replace with 11 A / 1000 V | ✅ correct meaning, fuse spec and procedure |
-| 3 | What fuse should I use for the mA input? | F1: 500 mA / 1000 V, 6.3 x 32 mm | ✅ exact spec |
-| 4 | How do I connect the meter to WiFi? | Not in the manual → refuse | ✅ "I couldn't find this in the uploaded manuals." |
-| 5 | המכשיר לא נדלק, מה לעשות? (Hebrew) | Replace the 9 V battery | ✅ answered in Hebrew from an English manual |
-| 6 | איך מודדים מתח DC? (via Telegram) | Steps from section 3 | ✅ answered on Telegram in Hebrew |
+| Run | Score | Answers | Refusals | API errors | What changed |
+|-----|-------|---------|----------|-----------|--------------|
+| 1 | 20 / 26 | 18 / 22 | 2 / 4 | 5 | baseline, 1 question every 6 s |
+| 2 | **25 / 26** | **21 / 22** | **4 / 4** | **0** | 1 question every 20 s (free-tier quota); prompt: copy exact values, never mix procedures |
 
-**Score: 6 / 6.**
+**What the runs showed**
+- Run 1: five of six failures were `429 Too Many Requests` from the Gemini free tier, not wrong answers. Only one real error: the 10 A fuse answer gave the rating but not the size (10 x 38 mm).
+- Run 2: the size is now included. One remaining miss (#13, "How do I disable auto power off?") — the fact sits inside a table row of error codes, and retrieval did not surface it. Next fix: index table rows as separate chunks.
+- Citations: 19 / 22 answers had source + section + quote; two cited a page instead of a section, one was the miss above.
 
-### Re-run after moving to Qdrant
-
-Same questions plus "How long does the battery last?" (expected: about 300 hours) → **6 / 6 correct**, each with section number and quote.
-Honest notes from reviewing the answers: for E02 the agent added one step from the battery procedure (opening the battery door) to the fuse procedure, and for the mA fuse it gave the rating but omitted the size (6.3 x 32 mm). Both are retrieval/merging issues that the evaluation set should catch → next step: grow the set and score it automatically.
-
-### Issue found and fixed
-The first evaluation run hit `429 Too Many Requests` on the Gemini free tier for two questions. Fix: switched the chat model to `gemini-flash-lite-latest` (higher free quota) and kept retry-on-fail (3 tries, 5 s apart). Re-run: 5 / 5.
+### Issue found and fixed earlier
+The first manual test hit `429 Too Many Requests` on `gemini-flash-latest`. Fix: switched the chat model to `gemini-flash-lite-latest` (higher free quota) and kept retry-on-fail.
 
 ## Limitations and next steps
 
 - ~~In-memory vector store is cleared when n8n restarts~~ → **done:** moved to Qdrant (Docker, persistent volume). Ingesting the 4-page manual created 10 chunks.
 - Auto-ingest: new PDFs dropped into a Google Drive folder are indexed automatically.
-- Grow the evaluation set to 10+ questions and run it after every change.
+- Index table rows as separate chunks (fixes the one remaining evaluation miss).
 
 ## Run it yourself
 

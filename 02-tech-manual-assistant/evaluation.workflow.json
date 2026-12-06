@@ -1,0 +1,115 @@
+{
+  "name": "Tech Manual Assistant - Evaluation (Project 2)",
+  "nodes": [
+    {
+      "id": "ev1",
+      "name": "Run Evaluation",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "run-eval",
+      "parameters": {
+        "path": "run-eval",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "ev2",
+      "name": "Test Set",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Evaluation set for the Tech Manual Assistant (VoltPro DM-300 manual)\n// type \"answer\": every keyword must appear (case and spaces ignored); type \"refuse\": the bot must say it couldn't find it\nconst tests = [\n  {id: 1,  q: 'How do I measure DC voltage?', type: 'answer', must: ['V DC', 'COM']},\n  {id: 2,  q: 'The display shows E02. What does it mean?', type: 'answer', must: ['F2', '11 A']},\n  {id: 3,  q: 'What does error E01 mean?', type: 'answer', must: ['F1', '500 mA']},\n  {id: 4,  q: 'What is the physical size of the mA fuse?', type: 'answer', must: ['6.3', '32']},\n  {id: 5,  q: 'What fuse protects the 10A input?', type: 'answer', must: ['11 A', '10 x 38']},\n  {id: 6,  q: 'What battery does the meter use?', type: 'answer', must: ['9 V', '6LR61']},\n  {id: 7,  q: 'How long does the battery last?', type: 'answer', must: ['300']},\n  {id: 8,  q: 'What is the maximum DC voltage I can measure?', type: 'answer', must: ['1000']},\n  {id: 9,  q: 'What is the maximum AC voltage?', type: 'answer', must: ['750']},\n  {id: 10, q: 'Below what resistance does the continuity buzzer sound?', type: 'answer', must: ['30']},\n  {id: 11, q: 'What should a good silicon diode read in diode test?', type: 'answer', must: ['0.5', '0.8']},\n  {id: 12, q: 'After how many minutes does the meter turn itself off?', type: 'answer', must: ['15']},\n  {id: 13, q: 'How do I disable auto power off?', type: 'answer', must: ['SELECT']},\n  {id: 14, q: 'The display shows LEAd. What should I do?', type: 'answer', must: ['V / Ohm / Hz']},\n  {id: 15, q: 'How often should the meter be calibrated?', type: 'answer', must: ['12']},\n  {id: 16, q: 'How long is the warranty?', type: 'answer', must: ['3 year']},\n  {id: 17, q: 'How many counts does the display have?', type: 'answer', must: ['6000']},\n  {id: 18, q: 'How much does the meter weigh?', type: 'answer', must: ['380']},\n  {id: 19, q: 'What is the frequency measurement range?', type: 'answer', must: ['10 MHz']},\n  {id: 20, q: 'How do I measure current up to 10 A?', type: 'answer', must: ['10A', 'series']},\n  {id: 21, q: 'איזו סוללה המכשיר צריך?', type: 'answer', must: ['9']},\n  {id: 22, q: 'Can I measure 1500 V DC with this meter?', type: 'answer', must: ['1000']},\n  {id: 23, q: 'How do I connect the meter to WiFi?', type: 'refuse'},\n  {id: 24, q: 'Is there a Bluetooth app for this meter?', type: 'refuse'},\n  {id: 25, q: 'What does error E07 mean?', type: 'refuse'},\n  {id: 26, q: 'How much does the DM-300 cost?', type: 'refuse'}\n];\nconst run = Date.now();\nreturn tests.map(t => ({ json: { ...t, sessionId: 'eval-' + run + '-' + t.id } }));"
+      }
+    },
+    {
+      "id": "ev3",
+      "name": "Ask the Assistant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/tech-manual-chat/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'sendMessage', sessionId: $json.sessionId, chatInput: $json.q }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 20000
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 10000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ev4",
+      "name": "Score & Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Score every answer and build a report\nconst norm = s => String(s || '').toLowerCase().replace(/\\s+/g, '');\nconst tests = $('Test Set').all().map(i => i.json);\nconst rows = $input.all().map((item, i) => {\n  const t = tests[i];\n  const err = item.json.error ? JSON.stringify(item.json.error).slice(0, 200) : '';\n  const a = String(item.json.output || '');\n  const refused = /couldn.t find|לא מצאתי|לא נמצא/i.test(a);\n  let pass, missing = [];\n  if (err) return { id: t.id, type: t.type, q: t.q, pass: false, cited: false, apiError: err, missing: '', answer: '' };\n  if (t.type === 'refuse') pass = refused;\n  else { missing = t.must.filter(k => !norm(a).includes(norm(k))); pass = !refused && missing.length === 0; }\n  const cited = t.type === 'refuse' || (/source/i.test(a) && /section/i.test(a) && /quote/i.test(a));\n  return { id: t.id, type: t.type, q: t.q, pass, cited, missing: missing.join(', '), answer: a.slice(0, 400) };\n});\nconst answers = rows.filter(r => r.type === 'answer'), refusals = rows.filter(r => r.type === 'refuse');\nconst summary = {\n  score: rows.filter(r => r.pass).length + ' / ' + rows.length,\n  correct_answers: answers.filter(r => r.pass).length + ' / ' + answers.length,\n  correct_refusals: refusals.filter(r => r.pass).length + ' / ' + refusals.length,\n  cited_with_section_and_quote: answers.filter(r => r.cited).length + ' / ' + answers.length,\n  api_errors: rows.filter(r => r.apiError).length,\n  failures: rows.filter(r => !r.pass && !r.apiError).map(r => ({ id: r.id, q: r.q, missing: r.missing, answer: r.answer }))\n};\nreturn [{ json: { summary, rows } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Run Evaluation": {
+      "main": [
+        [
+          {
+            "node": "Test Set",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test Set": {
+      "main": [
+        [
+          {
+            "node": "Ask the Assistant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the Assistant": {
+      "main": [
+        [
+          {
+            "node": "Score & Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
